@@ -346,6 +346,15 @@
         </div>
       </div>
     </div>
+    <div id="lteHint" class="hint" style="display:none; margin-top:14px; padding:10px 12px; border:1px solid #2b3a55; border-radius:8px">
+      <div><b>Link:</b> <span id="lteHintLink">-</span></div>
+      <div id="lteHintRec" style="margin-top:4px"></div>
+      <div id="lteHintBtns" style="margin-top:8px; display:none">
+        <button type="button" id="lteUseH264">Use for H.264 bitrate</button>
+        <button type="button" id="lteUseWebrtc">Use for WebRTC max</button>
+        <span style="opacity:.7"> (fills the fields below; press Save to apply)</span>
+      </div>
+    </div>
     <details id="advancedVideo" style="margin-top:14px">
       <summary style="cursor:pointer; color:#9fb4ff; font-weight:600;">Advanced Video</summary>
 
@@ -1401,6 +1410,31 @@ param write</code>
       }
     }
 
+    async function loadLteHint() {
+      const box = $("lteHint");
+      try {
+        const r = await fetch("/api/connectivity");
+        const h = await r.json();
+        if (!h.available) { box.style.display = "none"; return; }
+        box.style.display = "block";
+        $("lteHintLink").textContent = (h.egress || "no network") + " (mode: " + (h.mode || "auto") + ")";
+        const rec = h.recommended_video_kbps;
+        const btns = $("lteHintBtns");
+        if (rec) {
+          const bps = Math.round(rec * 1000 / 50000) * 50000 || 50000;
+          $("lteHintRec").textContent = "Recommended max video bitrate on LTE: " + rec + " kbit/s (about " + bps + " bps). "
+            + (h.egress === "LTE" ? "LTE is carrying traffic now." : "Applies when LTE is the active link.");
+          btns.style.display = "block";
+          $("lteUseH264").onclick = () => { $("h264BitrateBps").value = bps; };
+          $("lteUseWebrtc").onclick = () => { $("webrtcMaxBitrateBps").value = bps; };
+        } else {
+          $("lteHintRec").textContent = "No LTE speed measured yet. Run a speed test on the connectivity page (port 8091).";
+          btns.style.display = "none";
+        }
+      } catch (e) { box.style.display = "none"; }
+    }
+    loadLteHint();
+    setInterval(loadLteHint, 15000);
     loadConfig();
     pollHealth();
   </script>

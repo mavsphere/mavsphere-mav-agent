@@ -225,6 +225,17 @@ func Start(addr, cfgPath string) *Server {
 		writeJSON(w, map[string]any{"pairingCode": code})
 	})
 
+	// Optional hint from the connectivity service (if installed): which link carries traffic and
+	// the recommended video bitrate for LTE. Never fails the UI; reports available:false instead.
+	mux.HandleFunc("/api/connectivity", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", "GET")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		writeJSON(w, ConnectivityHint(connectivityURL()))
+	})
+
 	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", "GET")
@@ -470,4 +481,31 @@ func saveConfigRelaxed(path string, conf *config.AgentConfig) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+// connectivityURL is where the connectivity service answers on the Pi (host networking).
+func connectivityURL() string {
+	if v := strings.TrimSpace(os.Getenv("MAVSPHERE_CONN_URL")); v != "" {
+		return strings.TrimRight(v, "/")
+	}
+	return "http://127.0.0.1:8091"
+}
+
+// ConnectivityHint fetches /api/lte-hint from the connectivity service.
+func ConnectivityHint(base string) map[string]any {
+	client := &http.Client{Timeout: 1500 * time.Millisecond}
+	resp, err := client.Get(base + "/api/lte-hint")
+	if err != nil {
+		return map[string]any{"available": false}
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return map[string]any{"available": false}
+	}
+	var out map[string]any
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&out); err != nil {
+		return map[string]any{"available": false}
+	}
+	out["available"] = true
+	return out
 }
