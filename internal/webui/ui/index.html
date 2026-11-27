@@ -434,8 +434,8 @@
     <div class="hint">
       <div><b>Recommended (Raspberry Pi default installer)</b></div>
       <div class="muted">
-        If you used <span class="kbd">setup_pi.sh</span>, MAVProxy runs on the host and forwards MAVLink to the agent over UDP loopback.
-        Set this to <span class="kbd">udp:127.0.0.1:14600</span>.
+        If you used <span class="kbd">setup_mav_agent.sh</span>, MAVProxy runs on the host and forwards MAVLink to the agent over UDP loopback.
+        Set this to <span class="kbd">udp:0.0.0.0:14600</span>.
         This works because the agent container uses <span class="kbd">network_mode: host</span> so it can receive host UDP packets.
       </div>
     </div>
@@ -451,7 +451,7 @@
     <div id="ipFields" class="row" style="margin-top:10px">
       <div>
         <label for="ipHost">Host</label>
-        <input id="ipHost" placeholder="127.0.0.1" />
+        <input id="ipHost" placeholder="0.0.0.0" />
       </div>
       <div>
         <label for="ipPort">Port</label>
@@ -598,7 +598,7 @@
       <div style="margin-bottom:20px; padding:14px; background:#0d2a18; border:1px solid #1a5c30; border-radius:12px;">
         <div style="font-size:14px; font-weight:600; color:#7cf58a; margin-bottom:8px;">&#x1F680; New here? Start with the one-line installer</div>
         <p class="muted" style="margin:0 0 8px;">If you are connecting a Raspberry Pi 4B and an ArduPilot flight controller to MavSphere for the first time, run this on the Pi:</p>
-        <code>curl -fsSL https://mavsphere.com/downloads/setup_pi.sh | sudo bash</code>
+        <code>curl -fsSL https://mavsphere.com/downloads/setup_mav_agent.sh | sudo bash</code>
         <p class="muted" style="margin:8px 0 0;">This installs Docker, MAVProxy, and the agent as systemd services that start on boot. Then come back here, pair the agent using the code shown above, and set your serial port (see steps below).</p>
         <p class="muted" style="margin:8px 0 0;">For the full narrative setup guide including wiring diagrams, ArduPilot parameters, and troubleshooting: <a href="https://mavsphere.com/operators/setup" target="_blank" rel="noopener noreferrer" style="color:#7cf58a;">mavsphere.com/operators/setup</a></p>
       </div>
@@ -629,7 +629,7 @@
       <code>sudo journalctl -u mavproxy -f</code>
 
       <h3>Step 3 &#x2014; MAVLink connection setting (this page)</h3>
-      <p class="muted">If you used <span class="kbd">setup_pi.sh</span>, leave the connection type as <strong>UDP via MAVProxy</strong>, host <span class="kbd">127.0.0.1</span>, port <span class="kbd">14600</span>. This is the default and works for both USB and GPIO setups.</p>
+      <p class="muted">If you used <span class="kbd">setup_mav_agent.sh</span>, leave the connection type as <strong>UDP via MAVProxy</strong>, host <span class="kbd">0.0.0.0</span>, port <span class="kbd">14600</span>. This is the default and works for both USB and GPIO setups.</p>
 
       <h3>Step 4 &#x2014; Set SYSID_MYGCS in ArduPilot</h3>
       <p class="muted">ArduPilot only accepts GCS commands from a trusted system ID. The agent uses ID 252 by default.</p>
@@ -660,7 +660,8 @@ param write</code>
         <code>mavproxy.py --master=/dev/serial0,57600 \
   --out=udpin:0.0.0.0:14550 \
   --out=udp:127.0.0.1:14600 \
-  --out=udpin:0.0.0.0:14602</code>
+  --out=udpin:0.0.0.0:14602 \
+  --out=udp:127.0.0.1:14601</code>
         <p class="muted" style="margin-top:8px;">Port map:</p>
         <ul>
           <li><span class="kbd">14550</span> &#x2014; <strong>Remote GCS</strong> (QGC / Mission Planner on another machine). <span class="kbd">udpin:</span> means MAVProxy listens; the GCS connects to <span class="kbd">&lt;pi-ip&gt;:14550</span>. Accepts telemetry but only issues authoritative commands if <span class="kbd">SYSID_MYGCS=255</span> (QGC default).</li>
@@ -727,7 +728,7 @@ param write</code>
     $("connType").addEventListener("change", e => { showFields(e.target.value); updateConnStringPreview(); });
 
     function parseMavlinkConnection(s) {
-      if (!s) return { type: "udp", host: "127.0.0.1", port: 14600 };
+      if (!s) return { type: "udp", host: "0.0.0.0", port: 14600 };
       if (s.startsWith("udp:")) {
         const addr = s.replace("udp:", "");
         const [host, port] = addr.split(":");
@@ -747,7 +748,7 @@ param write</code>
         if (idx > 0) return { type: "serial", dev: rest.slice(0, idx), baud: Number(rest.slice(idx + 1) || 57600) };
         return { type: "serial", dev: rest, baud: 57600 };
       }
-      return { type: "udp", host: "127.0.0.1", port: 14600 };
+      return { type: "udp", host: "0.0.0.0", port: 14600 };
     }
 
     function buildMavlinkConnection({ type, host, port, dev, baud }) {

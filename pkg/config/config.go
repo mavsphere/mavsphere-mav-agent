@@ -175,7 +175,7 @@ func applyDefaults(cfg *AgentConfig) {
 		cfg.BackendURL = "http://localhost:8080"
 	}
 	if strings.TrimSpace(cfg.MavlinkConnection) == "" {
-		cfg.MavlinkConnection = "udpclient:127.0.0.1:14551"
+		cfg.MavlinkConnection = "udp:0.0.0.0:14600"
 	}
 
 	// Privacy defaults
