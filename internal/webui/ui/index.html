@@ -302,6 +302,7 @@
       </div>
       <div></div>
     </div>
+    <div id="wifiVideo" class="videoBox">
     <h3>WiFi video</h3>
     <div class="hint">Used on WiFi and wired links. The camera always captures at this resolution and frame rate.</div>
     <div class="row">
@@ -339,8 +340,19 @@
       <div></div>
     </div>
 
-    <style>#lteVideo input, #webrtcMaxBitrateBps { box-sizing: border-box; width: 100%; }</style>
-    <div id="lteVideo" style="display:none">
+    </div>
+
+    <style>
+      .videoBox { margin-top: 16px; padding: 2px 16px 16px; border: 1px solid #2c4a7c; border-left: 5px solid #4f8cff; border-radius: 12px; }
+      .videoBox h3 { font-size: 19px; color: #7fb0ff; }
+      #lteVideo { border-color: #1a5c30; border-left-color: #35c46a; }
+      #lteVideo h3 { color: #7cf58a; }
+      .videoBox input, .videoBox select { box-sizing: border-box; }
+      /* preset values are information, not something to type into */
+      #lteVideo input:disabled { background: transparent; border-color: transparent; padding-left: 0; padding-right: 0; color: #a9b6d3; cursor: default; opacity: 1; -moz-appearance: textfield; appearance: textfield; }
+      #lteVideo input:disabled::-webkit-inner-spin-button { -webkit-appearance: none; }
+    </style>
+    <div id="lteVideo" class="videoBox" style="display:none">
       <h3>LTE video (mobile data)</h3>
       <div class="hint">
         Used instead of the above while LTE carries the video. The camera still captures as set for WiFi, so this
@@ -356,6 +368,7 @@
             <option value="custom">Custom</option>
           </select>
           <div class="hint">Higher uses more data and can freeze or lag on a weak signal.</div>
+          <div id="lteFixed" class="hint">The values below are fixed for this level. Choose Custom to type your own.</div>
         </div>
         <div></div>
       </div>
@@ -1502,6 +1515,7 @@ param write</code>
         ? ((lteStored && lteStored.custom) || (ltePresets && ltePresets.low))
         : (ltePresets && ltePresets[level]);
       for (const id of ["lteWidth", "lteHeight", "lteFps", "lteKbit"]) $(id).disabled = !custom;
+      $("lteFixed").style.display = custom ? "none" : "block";
       if (!p) return;
       $("lteWidth").value = p.width;
       $("lteHeight").value = p.height;
