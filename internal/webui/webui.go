@@ -236,6 +236,14 @@ func Start(addr, cfgPath string) *Server {
 		writeJSON(w, ConnectivityHint(connectivityURL()))
 	})
 
+	// Shut the host down cleanly (before a battery change). The connectivity service does the work.
+	mux.HandleFunc("/api/shutdown", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		health := s.health
+		s.mu.Unlock()
+		shutdownHandler(health, connectivityURL())(w, r)
+	})
+
 	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", "GET")
@@ -508,4 +516,57 @@ func ConnectivityHint(base string) map[string]any {
 	}
 	out["available"] = true
 	return out
+}
+
+// shutdownHeader must be sent by the page. Browsers will not let another site add it without
+// permission from this server, which is never given.
+const shutdownHeader = "X-MavSphere-Action"
+
+func shutdownHandler(health HealthProvider, base string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if r.Header.Get(shutdownHeader) != "shutdown" {
+			http.Error(w, "refused", http.StatusForbidden)
+			return
+		}
+		if health != nil {
+			if armed, _ := health()["armed"].(bool); armed {
+				http.Error(w, "The vehicle is armed. Disarm it first.", http.StatusConflict)
+				return
+			}
+		}
+		if err := requestShutdown(base); err != nil {
+			log.Printf("[webui] shutdown request failed: %v", err)
+			http.Error(w, "Could not shut down. Check the connectivity add-on is installed, running and up to date.", http.StatusBadGateway)
+			return
+		}
+		log.Printf("[webui] host shutdown requested")
+		writeJSON(w, map[string]any{"ok": true})
+	}
+}
+
+func requestShutdown(base string) error {
+	client := &http.Client{
+		Timeout: 3 * time.Second,
+		// An older add-on redirects to its login page; that must not count as success.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	req, err := http.NewRequest(http.MethodPost, base+"/api/shutdown", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set(shutdownHeader, "shutdown")
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted {
+		return fmt.Errorf("connectivity service returned %s", resp.Status)
+	}
+	return nil
 }

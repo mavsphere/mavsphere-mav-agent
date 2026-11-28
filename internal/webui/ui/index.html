@@ -594,6 +594,7 @@
 
     <div class="actions">
       <button id="btnSaveRestart" class="primary">Save & Restart Agent</button>
+      <button type="button" id="btnShutdown" onclick="shutdownHost()">Shut down Pi</button>
       <span id="status" class="muted"></span>
     </div>
 
@@ -1414,6 +1415,20 @@ param write</code>
         }
       } catch(e) {
         alert("Error: " + e.message);
+      }
+    }
+
+    async function shutdownHost() {
+      if (!confirm("Shut down the Pi? Video and control will stop, and it stays off until power is removed and reconnected.")) return;
+      const btn = $("btnShutdown");
+      btn.disabled = true;
+      try {
+        const res = await fetch("/api/shutdown", { method: "POST", headers: { "X-MavSphere-Action": "shutdown" } });
+        if (!res.ok) throw new Error(await res.text());
+        alert("Shutting down. Wait until the Pi's green light stops blinking (about 30 seconds), then remove the battery.");
+      } catch (e) {
+        btn.disabled = false;
+        alert("Shutdown failed: " + e.message);
       }
     }
 
