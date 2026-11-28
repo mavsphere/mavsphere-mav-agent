@@ -52,3 +52,18 @@ func TestMuteAudio(t *testing.T) {
 		t.Fatal("wrong mute state")
 	}
 }
+
+func TestPipelineFollowsTheLink(t *testing.T) {
+	c := &cfg.AgentConfig{VideoCodec: "vp8", WebRTCStartBitrateBps: 800_000, WebRTCMaxBitrateBps: 2_000_000, WebRTCMinBitrateBps: 300_000}
+	m := &Manager{conf: c}
+	build := func() string {
+		return m.buildPipelineForAttempt(1, videoAttempt{codec: "vp8", w: 640, h: 480, fps: 30, useMJPG: true}, false)
+	}
+	if got := build(); strings.Contains(got, "width=320") || !strings.Contains(got, "max-bitrate=2000000") {
+		t.Fatal(got)
+	}
+	c.NetworkLink = "lte"
+	if got := build(); !strings.Contains(got, "width=320,height=240,framerate=15/1") || !strings.Contains(got, "max-bitrate=150000") {
+		t.Fatal(got)
+	}
+}

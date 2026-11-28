@@ -344,7 +344,7 @@ func (m *Manager) runLoop(ctx context.Context, roomID int64, stopCh chan struct{
 		var startedOK bool
 
 		for i, a := range attempts {
-			pipeline := m.buildPipelineForAttempt(roomID, a, !disableAudio.Load() && !audioMuted(m.conf))
+			pipeline := m.buildPipelineForAttempt(roomID, a, !disableAudio.Load() && !audioMuted(m.effective()))
 
 			args := []string{"-e"}
 			args = append(args, strings.Fields(pipeline)...)
@@ -699,9 +699,18 @@ func (m *Manager) runLoop(ctx context.Context, roomID int64, stopCh chan struct{
 	}
 }
 
+// effective is the configuration for the link in use now.
+func (m *Manager) effective() *cfg.AgentConfig {
+	c := m.conf.ForLink()
+	return &c
+}
+
 // buildPipelineForAttempt builds a pipeline using a specific ordered attempt.
 func (m *Manager) buildPipelineForAttempt(roomID int64, a videoAttempt, includeAudio bool) string {
-	c := *m.conf
+	c := *m.effective()
+	if o := c.VideoOutput; o != nil {
+		m.logf("[video] LTE in use: sending up to %dx%d@%d, %d bit/s, no audio", o.Width, o.Height, o.Fps, o.BitrateBps)
+	}
 	c.VideoCodec = strings.ToLower(strings.TrimSpace(a.codec))
 	c.VideoWidth = a.w
 	c.VideoHeight = a.h

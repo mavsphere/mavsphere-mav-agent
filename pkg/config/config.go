@@ -13,36 +13,14 @@ import (
 
 // VideoOutput scales and thins the picture between the camera and the encoder.
 // The camera still captures in one of its own modes. A zero field means "leave it
-// as it is", so a nil or empty VideoOutput does not change the pipeline.
+// as it is". It is worked out at run time (see ForLink) and never stored.
 type VideoOutput struct {
-	Width      int  `json:"width,omitempty"`  // with Height: the largest picture to encode
-	Height     int  `json:"height,omitempty"` // the camera's shape is kept, and it is never enlarged
-	Fps        int  `json:"fps,omitempty"`
-	BitrateBps int  `json:"bitrateBps,omitempty"` // applies to VP8 as well as H.264
-	KeyframeMs int  `json:"keyframeMs,omitempty"`
-	MuteAudio  bool `json:"muteAudio,omitempty"`
-}
-
-func (o *VideoOutput) validate() error {
-	if o == nil {
-		return nil
-	}
-	if (o.Width == 0) != (o.Height == 0) {
-		return fmt.Errorf("videoOutput: width and height must both be set")
-	}
-	if o.Width != 0 && (o.Width < 160 || o.Width > 1920 || o.Height < 120 || o.Height > 1080) {
-		return fmt.Errorf("videoOutput: size must be between 160x120 and 1920x1080")
-	}
-	if o.Fps < 0 || o.Fps > 30 {
-		return fmt.Errorf("videoOutput: fps must be 1..30")
-	}
-	if o.BitrateBps != 0 && (o.BitrateBps < 50_000 || o.BitrateBps > 20_000_000) {
-		return fmt.Errorf("videoOutput: bitrateBps out of range (expected 50000..20000000)")
-	}
-	if o.KeyframeMs != 0 && (o.KeyframeMs < 200 || o.KeyframeMs > 10_000) {
-		return fmt.Errorf("videoOutput: keyframeMs out of range (expected 200..10000)")
-	}
-	return nil
+	Width      int // with Height: the largest picture to encode
+	Height     int // the camera's shape is kept, and it is never enlarged
+	Fps        int
+	BitrateBps int // applies to VP8 as well as H.264
+	KeyframeMs int
+	MuteAudio  bool
 }
 
 type AgentConfig struct {
@@ -127,9 +105,13 @@ type AgentConfig struct {
 	// "MJPG" | "YUYV" | "H264": force that camera output mode when available.
 	VideoPixFmt string `json:"videoPixFmt,omitempty"`
 
-	// Optional downscaling before the encoder, e.g. for a mobile data link.
-	// Normally written by the connectivity service.
-	VideoOutput *VideoOutput `json:"videoOutput,omitempty"`
+	// Video on mobile data. The camera settings above and the bitrates below are for
+	// WiFi and wired links and are never changed on LTE's behalf.
+	Lte *LteVideo `json:"lte,omitempty"`
+	// "lte" or "wifi", reported by the connectivity service. Empty means not LTE.
+	NetworkLink string `json:"networkLink,omitempty"`
+	// Set on the copy returned by ForLink only.
+	VideoOutput *VideoOutput `json:"-"`
 
 	// General bit rates set on sink regardless of encoder
 	WebRTCStartBitrateBps int `json:"webrtcStartBitrateBps"`
@@ -450,7 +432,7 @@ func SaveConfig(path string, cfg *AgentConfig) error {
 		}
 	}
 
-	if err := cfg.VideoOutput.validate(); err != nil {
+	if err := cfg.ValidateLink(); err != nil {
 		return err
 	}
 

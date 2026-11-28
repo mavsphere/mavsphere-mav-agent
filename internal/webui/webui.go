@@ -144,7 +144,11 @@ func Start(addr, cfgPath string) *Server {
 				incoming.JanusURL = j
 			}
 
-			keepVideoOutput(&incoming, config.GetConfig())
+			keepLinkSettings(&incoming, config.GetConfig())
+			if err := incoming.ValidateLink(); err != nil {
+				http.Error(w, "save failed: "+err.Error(), http.StatusBadRequest)
+				return
+			}
 
 			if err := config.SaveConfig(s.cfgPath, &incoming); err != nil {
 				// The config package performs static validation (e.g. fixed resolution allow-lists).
@@ -178,6 +182,17 @@ func Start(addr, cfgPath string) *Server {
 	})
 
 	// Video device capabilities (for building valid UI presets)
+	// What the video pipeline is built from for the link now reported, plus the LTE presets.
+	mux.HandleFunc("/api/video/sending", func(w http.ResponseWriter, r *http.Request) {
+		cfg := config.GetConfig()
+		if cfg == nil {
+			http.Error(w, "config not loaded", http.StatusServiceUnavailable)
+			return
+		}
+		p := cfg.LteProfile()
+		writeJSON(w, map[string]any{"link": cfg.NetworkLink, "lte": p, "presets": config.LtePresets})
+	})
+
 	mux.HandleFunc("/api/video/caps", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", "GET")
@@ -493,11 +508,17 @@ func saveConfigRelaxed(path string, conf *config.AgentConfig) error {
 	return os.Rename(tmp, path)
 }
 
-// keepVideoOutput carries videoOutput over when a client does not send it. The settings
-// page does not know the field, so saving there must not silently drop it. Send {} to clear it.
-func keepVideoOutput(incoming, current *config.AgentConfig) {
-	if incoming.VideoOutput == nil && current != nil {
-		incoming.VideoOutput = current.VideoOutput
+// keepLinkSettings carries the LTE settings and the reported link over when a client does
+// not send them, so that one page or service cannot silently drop the other's.
+func keepLinkSettings(incoming, current *config.AgentConfig) {
+	if current == nil {
+		return
+	}
+	if incoming.Lte == nil {
+		incoming.Lte = current.Lte
+	}
+	if incoming.NetworkLink == "" {
+		incoming.NetworkLink = current.NetworkLink
 	}
 }
 

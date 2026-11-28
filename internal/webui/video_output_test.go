@@ -6,18 +6,18 @@ import (
 	"github.com/mavsphere/mavsphere-agent-go/pkg/config"
 )
 
-func TestKeepVideoOutput(t *testing.T) {
-	current := &config.AgentConfig{VideoOutput: &config.VideoOutput{Fps: 15}}
+func TestKeepLinkSettings(t *testing.T) {
+	current := &config.AgentConfig{Lte: &config.LteVideo{Level: "high"}, NetworkLink: "lte"}
 
-	fromSettingsPage := &config.AgentConfig{}
-	keepVideoOutput(fromSettingsPage, current)
-	if fromSettingsPage.VideoOutput == nil || fromSettingsPage.VideoOutput.Fps != 15 {
-		t.Fatal("videoOutput was dropped")
+	silent := &config.AgentConfig{}
+	keepLinkSettings(silent, current)
+	if silent.Lte == nil || silent.Lte.Level != "high" || silent.NetworkLink != "lte" {
+		t.Fatal("settings were dropped")
 	}
 
-	clearing := &config.AgentConfig{VideoOutput: &config.VideoOutput{}}
-	keepVideoOutput(clearing, current)
-	if clearing.VideoOutput.Fps != 0 {
-		t.Fatal("an empty videoOutput must clear it")
+	changing := &config.AgentConfig{Lte: &config.LteVideo{Level: "low"}, NetworkLink: "wifi"}
+	keepLinkSettings(changing, current)
+	if changing.Lte.Level != "low" || changing.NetworkLink != "wifi" {
+		t.Fatal("new values must replace the stored ones")
 	}
 }
