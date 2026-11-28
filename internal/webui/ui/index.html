@@ -302,6 +302,9 @@
       </div>
       <div></div>
     </div>
+    <div id="wifiVideo" class="videoBox">
+    <h3>WiFi video</h3>
+    <div class="hint">Used on WiFi and wired links. The camera always captures at this resolution and frame rate.</div>
     <div class="row">
       <div>
         <label for="videoResolution">Resolution</label>
@@ -313,7 +316,7 @@
           <option value="1280x720">1280×720 (720p)</option>
           <option value="1920x1080">1920×1080 (1080p)</option>
         </select>
-        <div class="hint">These are 16:9 sizes that typically negotiate cleanly with USB webcams, VP8, and WebRTC.</div>
+        <div class="hint">Sizes your camera offers, where it can be read.</div>
       </div>
       <div>
         <label for="videoFps">Frame rate (FPS)</label>
@@ -325,9 +328,84 @@
           <option value="24">24</option>
           <option value="30">30</option>
         </select>
-        <div class="hint">Higher FPS increases CPU and bandwidth. For mobile links, 10–15 FPS is usually best.</div>
+        <div class="hint">Higher FPS increases CPU and bandwidth. LTE has its own setting below.</div>
       </div>
     </div>
+    <div class="row">
+      <div>
+        <label for="webrtcMaxBitrateBps">Maximum bitrate (bps)</label>
+        <input id="webrtcMaxBitrateBps" type="number" min="50000" step="50000" placeholder="1500000" />
+        <div class="hint">With the H.264 hardware encoder, set "H.264 bitrate" under Advanced Video instead.</div>
+      </div>
+      <div></div>
+    </div>
+
+    </div>
+
+    <style>
+      .videoBox { margin-top: 16px; padding: 2px 16px 16px; border: 1px solid #2c4a7c; border-left: 5px solid #4f8cff; border-radius: 12px; }
+      .videoBox h3 { font-size: 19px; color: #7fb0ff; }
+      #lteVideo { border-color: #1a5c30; border-left-color: #35c46a; }
+      #lteVideo h3 { color: #7cf58a; }
+      .videoBox input, .videoBox select { box-sizing: border-box; }
+      /* preset values are information, not something to change */
+      #lteVideo input:disabled, #lteVideo #lteSize:disabled, #lteVideo #lteFps:disabled { background: transparent; border-color: transparent; padding-left: 0; padding-right: 0; color: #a9b6d3; cursor: default; opacity: 1; -webkit-appearance: none; -moz-appearance: none; appearance: none; }
+      #lteKbit:disabled { -moz-appearance: textfield; appearance: textfield; }
+      #lteKbit:disabled::-webkit-inner-spin-button { -webkit-appearance: none; }
+    </style>
+    <div id="lteVideo" class="videoBox" style="display:none">
+      <h3>LTE video (mobile data)</h3>
+      <div class="hint">
+        Used instead of the above while LTE carries the video. The camera still captures as set for WiFi, so this
+        can only be the same or smaller and slower, in the camera's shape. No audio on LTE.
+      </div>
+      <div class="row">
+        <div>
+          <label for="lteLevel">Quality</label>
+          <select id="lteLevel">
+            <option value="low">Low (default)</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+            <option value="custom">Custom</option>
+          </select>
+          <div class="hint">Higher uses more data and can freeze or lag on a weak signal.</div>
+          <div id="lteFixed" class="hint">The values below are fixed for this level. Choose Custom to change them.</div>
+        </div>
+        <div></div>
+      </div>
+      <div class="row">
+        <div>
+          <label for="lteSize">Size</label>
+          <select id="lteSize">
+            <option value="640x480">640×480</option>
+            <option value="480x360">480×360</option>
+            <option value="320x240">320×240</option>
+            <option value="240x180">240×180</option>
+            <option value="160x120">160×120</option>
+          </select>
+        </div>
+        <div>
+          <label for="lteFps">Frame rate (FPS)</label>
+          <select id="lteFps">
+            <option value="30">30</option>
+            <option value="20">20</option>
+            <option value="15">15</option>
+            <option value="10">10</option>
+            <option value="5">5</option>
+          </select>
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label for="lteKbit">Bitrate (kbit/s)</label>
+          <input id="lteKbit" type="number" min="100" max="5000" step="10" />
+        </div>
+        <div></div>
+      </div>
+      <div id="lteNow" class="hint" style="margin-top:8px; font-weight:600"></div>
+      <div id="lteRec" class="hint" style="margin-top:4px"></div>
+    </div>
+
     <h3>Connectivity (ICE)</h3>
     <div class="row">
       <div>
@@ -350,15 +428,6 @@
         <div class="hint">
           Many USB cameras only offer 1080p30 via <span class="kbd">image/jpeg (MJPG)</span>. This enables JPEG capture + decode.
         </div>
-      </div>
-    </div>
-    <div id="lteHint" class="hint" style="display:none; margin-top:14px; padding:14px; background:#0d2a18; border:1px solid #1a5c30; border-radius:12px">
-      <div style="font-size:14px; font-weight:600; color:#7cf58a">&#x1F4F6; Link: <span id="lteHintLink">-</span></div>
-      <div id="lteHintRec" style="margin-top:4px"></div>
-      <div id="lteHintBtns" style="margin-top:8px; display:none">
-        <button type="button" id="lteUseH264">Use for H.264 bitrate</button>
-        <button type="button" id="lteUseWebrtc">Use for WebRTC max</button>
-        <span style="opacity:.7"> (fills the fields below; press Save to apply)</span>
       </div>
     </div>
     <details id="advancedVideo" style="margin-top:14px">
@@ -412,11 +481,7 @@
               <input id="webrtcStartBitrateBps" type="number" min="50000" step="50000" placeholder="800000" />
               <div class="hint">Startup target. Wi-Fi: 500000–800000. LAN: 1200000–2000000.</div>
             </div>
-            <div>
-              <label for="webrtcMaxBitrateBps">WebRTC max bitrate (bps)</label>
-              <input id="webrtcMaxBitrateBps" type="number" min="50000" step="50000" placeholder="1500000" />
-              <div class="hint">Ceiling for sender.</div>
-            </div>
+            <div></div>
           </div>
 
           <div class="row">
@@ -967,6 +1032,7 @@ param write</code>
       $("videoCodec").value = (cfg.videoCodec ?? "vp8");
       $("h264Encoder").value = (cfg.h264Encoder ?? "auto");
       $("h264BitrateBps").value = (cfg.h264BitrateBps ?? 1500000);
+      loadLte(cfg);
       $("webrtcStartBitrateBps").value = (cfg.webrtcStartBitrateBps ?? 800000);
       $("webrtcMaxBitrateBps").value = (cfg.webrtcMaxBitrateBps ?? 1500000);
       $("webrtcMinBitrateBps").value = (cfg.webrtcMinBitrateBps ?? 150000);
@@ -1018,6 +1084,13 @@ param write</code>
       }
 
       await loadVideoCaps();
+      // The camera's list may hold the saved size when the fixed list above does not (e.g.
+      // 640x480). Show what is saved, so that saving does not change it.
+      if ([...$("videoResolution").options].some((o) => o.value === key)) {
+        $("videoResolution").value = key;
+        rebuildFpsFromCaps();
+        if ([...$("videoFps").options].some((o) => o.value === String(fps))) $("videoFps").value = String(fps);
+      }
       updateHelpExamples();
       updateVideoUI();
       updateConnStringPreview();
@@ -1160,9 +1233,11 @@ param write</code>
         h264Encoder: $("h264Encoder").value,
         h264BitrateBps: Number($("h264BitrateBps").value) || 0,
         h264Profile: $("h264Profile") ? $("h264Profile").value : "baseline",
-        webrtcStartBitrateBps: Number($("webrtcStartBitrateBps").value) || 0,
+        // The agent rejects a start or minimum above the maximum.
+        webrtcStartBitrateBps: Math.min(Number($("webrtcStartBitrateBps").value) || 0, Number($("webrtcMaxBitrateBps").value) || 0),
         webrtcMaxBitrateBps: Number($("webrtcMaxBitrateBps").value) || 0,
-        webrtcMinBitrateBps: Number($("webrtcMinBitrateBps").value) || 0,
+        webrtcMinBitrateBps: Math.min(Number($("webrtcMinBitrateBps").value) || 0, Number($("webrtcMaxBitrateBps").value) || 0),
+        lte: lteFromForm(),
         forceRelay:
           ($("forceRelay").value === "") ? null : ($("forceRelay").value === "true"),
         preferMjpg: ($("preferMjpg").value === "true"),
@@ -1432,28 +1507,87 @@ param write</code>
       }
     }
 
+    // LTE video. The values live in the agent's config. The connectivity service only
+    // reports which link is in use, so without it none of this applies.
+    let ltePresets = null, lteStored = null, lteSuggestedKbit = null;
+
+    // A stored value that is not in the list (set by hand in the file) is still shown and kept.
+    function selectValue(sel, value, label) {
+      if (![...sel.options].some((o) => o.value === value)) sel.add(new Option(label, value));
+      sel.value = value;
+    }
+
+    function showLteAdvice() {
+      const rec = lteSuggestedKbit;
+      const over = rec && Number($("lteKbit").value) > rec;
+      $("lteRec").textContent = rec
+        ? "The last LTE speed test suggests up to " + rec + " kbit/s for video."
+          + (over ? " Warning: the bitrate above is higher, so video may freeze or lag." : "")
+        : "";
+      $("lteRec").style.color = over ? "#ffcc66" : "";
+    }
+
+    function loadLte(cfg) {
+      lteStored = cfg.lte || {};
+      $("lteLevel").value = lteStored.level || "low";
+      showLteValues();
+    }
+
+    // Presets show their numbers read-only; custom keeps what was typed.
+    function showLteValues() {
+      const level = $("lteLevel").value;
+      const custom = level === "custom";
+      const p = custom
+        ? ((lteStored && lteStored.custom) || (ltePresets && ltePresets.low))
+        : (ltePresets && ltePresets[level]);
+      for (const id of ["lteSize", "lteFps", "lteKbit"]) $(id).disabled = !custom;
+      $("lteFixed").style.display = custom ? "none" : "block";
+      if (!p) return;
+      selectValue($("lteSize"), p.width + "x" + p.height, p.width + "×" + p.height);
+      selectValue($("lteFps"), String(p.fps), String(p.fps));
+      $("lteKbit").value = Math.round(p.bitrateBps / 1000);
+      showLteAdvice();
+    }
+    $("lteLevel").addEventListener("change", showLteValues);
+    $("lteKbit").addEventListener("input", showLteAdvice);
+
+    function lteFromForm() {
+      const level = $("lteLevel").value;
+      const out = { level };
+      if (level === "custom") {
+        const [width, height] = $("lteSize").value.split("x").map(Number);
+        out.custom = {
+          width,
+          height,
+          fps: Number($("lteFps").value) || 0,
+          bitrateBps: (Number($("lteKbit").value) || 0) * 1000,
+        };
+      } else if (lteStored && lteStored.custom) {
+        out.custom = lteStored.custom;      // remembered for next time
+      }
+      return out;
+    }
+
     async function loadLteHint() {
-      const box = $("lteHint");
+      let hint = { available: false }, now;
       try {
-        const r = await fetch("/api/connectivity");
-        const h = await r.json();
-        if (!h.available) { box.style.display = "none"; return; }
-        box.style.display = "block";
-        $("lteHintLink").textContent = (h.egress || "no network") + " (mode: " + (h.mode || "auto") + ")";
-        const rec = h.recommended_video_kbps;
-        const btns = $("lteHintBtns");
-        if (rec) {
-          const bps = Math.round(rec * 1000 / 50000) * 50000 || 50000;
-          $("lteHintRec").textContent = "Recommended max video bitrate on LTE: " + rec + " kbit/s (about " + bps + " bps). "
-            + (h.egress === "LTE" ? "LTE is carrying traffic now." : "Applies when LTE is the active link.");
-          btns.style.display = "block";
-          $("lteUseH264").onclick = () => { $("h264BitrateBps").value = bps; };
-          $("lteUseWebrtc").onclick = () => { $("webrtcMaxBitrateBps").value = bps; };
-        } else {
-          $("lteHintRec").textContent = "No LTE speed measured yet. Run a speed test on the connectivity page (port 8091).";
-          btns.style.display = "none";
-        }
-      } catch (e) { box.style.display = "none"; }
+        now = await fetch("/api/video/sending", { cache: "no-store" }).then((r) => r.json());
+        hint = await fetch("/api/connectivity").then((r) => r.json());
+      } catch (_) {}
+      if (!now) return;
+      if (!ltePresets) {
+        ltePresets = now.presets;
+        showLteValues();
+      }
+      const onLte = now.link === "lte";
+      // Also shown if the agent still believes it is on LTE after the service has gone.
+      $("lteVideo").style.display = hint.available || onLte ? "block" : "none";
+      $("lteNow").textContent = onLte
+        ? "Now: LTE. Sending up to " + now.lte.width + "x" + now.lte.height + ", " + now.lte.fps + " fps, "
+          + Math.round(now.lte.bitrateBps / 1000) + " kbit/s, no audio."
+        : "Now: not on LTE. The WiFi settings are in use.";
+      lteSuggestedKbit = hint.recommended_video_kbps || null;
+      showLteAdvice();
     }
     loadLteHint();
     setInterval(loadLteHint, 15000);

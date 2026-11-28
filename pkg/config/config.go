@@ -11,6 +11,18 @@ import (
 	"sync"
 )
 
+// VideoOutput scales and thins the picture between the camera and the encoder.
+// The camera still captures in one of its own modes. A zero field means "leave it
+// as it is". It is worked out at run time (see ForLink) and never stored.
+type VideoOutput struct {
+	Width      int // with Height: the largest picture to encode
+	Height     int // the camera's shape is kept, and it is never enlarged
+	Fps        int
+	BitrateBps int // applies to VP8 as well as H.264
+	KeyframeMs int
+	MuteAudio  bool
+}
+
 type AgentConfig struct {
 	// IDs and endpoints
 	// MavID is the backend MAV this agent is paired to.
@@ -92,6 +104,14 @@ type AgentConfig struct {
 	// "AUTO" (default): follow PreferMJPG behaviour and available modes.
 	// "MJPG" | "YUYV" | "H264": force that camera output mode when available.
 	VideoPixFmt string `json:"videoPixFmt,omitempty"`
+
+	// Video on mobile data. The camera settings above and the bitrates below are for
+	// WiFi and wired links and are never changed on LTE's behalf.
+	Lte *LteVideo `json:"lte,omitempty"`
+	// "lte" or "wifi", reported by the connectivity service. Empty means not LTE.
+	NetworkLink string `json:"networkLink,omitempty"`
+	// Set on the copy returned by ForLink only.
+	VideoOutput *VideoOutput `json:"-"`
 
 	// General bit rates set on sink regardless of encoder
 	WebRTCStartBitrateBps int `json:"webrtcStartBitrateBps"`
@@ -410,6 +430,10 @@ func SaveConfig(path string, cfg *AgentConfig) error {
 		if cfg.VideoWidth > 1920 || cfg.VideoHeight > 1080 {
 			return fmt.Errorf("Pi HW H.264 supports up to 1920x1080; reduce resolution")
 		}
+	}
+
+	if err := cfg.ValidateLink(); err != nil {
+		return err
 	}
 
 	// --- WebRTC bitrate envelope (applies to all codecs via janusvrwebrtcsink) ---

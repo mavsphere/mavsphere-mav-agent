@@ -144,6 +144,12 @@ func Start(addr, cfgPath string) *Server {
 				incoming.JanusURL = j
 			}
 
+			keepLinkSettings(&incoming, config.GetConfig())
+			if err := incoming.ValidateLink(); err != nil {
+				http.Error(w, "save failed: "+err.Error(), http.StatusBadRequest)
+				return
+			}
+
 			if err := config.SaveConfig(s.cfgPath, &incoming); err != nil {
 				// The config package performs static validation (e.g. fixed resolution allow-lists).
 				// The streaming pipeline already snaps to camera-supported modes at runtime, so for
@@ -176,6 +182,17 @@ func Start(addr, cfgPath string) *Server {
 	})
 
 	// Video device capabilities (for building valid UI presets)
+	// What the video pipeline is built from for the link now reported, plus the LTE presets.
+	mux.HandleFunc("/api/video/sending", func(w http.ResponseWriter, r *http.Request) {
+		cfg := config.GetConfig()
+		if cfg == nil {
+			http.Error(w, "config not loaded", http.StatusServiceUnavailable)
+			return
+		}
+		p := cfg.LteProfile()
+		writeJSON(w, map[string]any{"link": cfg.NetworkLink, "lte": p, "presets": config.LtePresets})
+	})
+
 	mux.HandleFunc("/api/video/caps", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", "GET")
@@ -489,6 +506,20 @@ func saveConfigRelaxed(path string, conf *config.AgentConfig) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+// keepLinkSettings carries the LTE settings and the reported link over when a client does
+// not send them, so that one page or service cannot silently drop the other's.
+func keepLinkSettings(incoming, current *config.AgentConfig) {
+	if current == nil {
+		return
+	}
+	if incoming.Lte == nil {
+		incoming.Lte = current.Lte
+	}
+	if incoming.NetworkLink == "" {
+		incoming.NetworkLink = current.NetworkLink
+	}
 }
 
 // connectivityURL is where the connectivity service answers on the Pi (host networking).
