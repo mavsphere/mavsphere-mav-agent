@@ -348,9 +348,10 @@
       #lteVideo { border-color: #1a5c30; border-left-color: #35c46a; }
       #lteVideo h3 { color: #7cf58a; }
       .videoBox input, .videoBox select { box-sizing: border-box; }
-      /* preset values are information, not something to type into */
-      #lteVideo input:disabled { background: transparent; border-color: transparent; padding-left: 0; padding-right: 0; color: #a9b6d3; cursor: default; opacity: 1; -moz-appearance: textfield; appearance: textfield; }
-      #lteVideo input:disabled::-webkit-inner-spin-button { -webkit-appearance: none; }
+      /* preset values are information, not something to change */
+      #lteVideo input:disabled, #lteVideo #lteSize:disabled, #lteVideo #lteFps:disabled { background: transparent; border-color: transparent; padding-left: 0; padding-right: 0; color: #a9b6d3; cursor: default; opacity: 1; -webkit-appearance: none; -moz-appearance: none; appearance: none; }
+      #lteKbit:disabled { -moz-appearance: textfield; appearance: textfield; }
+      #lteKbit:disabled::-webkit-inner-spin-button { -webkit-appearance: none; }
     </style>
     <div id="lteVideo" class="videoBox" style="display:none">
       <h3>LTE video (mobile data)</h3>
@@ -368,29 +369,38 @@
             <option value="custom">Custom</option>
           </select>
           <div class="hint">Higher uses more data and can freeze or lag on a weak signal.</div>
-          <div id="lteFixed" class="hint">The values below are fixed for this level. Choose Custom to type your own.</div>
+          <div id="lteFixed" class="hint">The values below are fixed for this level. Choose Custom to change them.</div>
         </div>
         <div></div>
       </div>
       <div class="row">
         <div>
-          <label for="lteWidth">Width</label>
-          <input id="lteWidth" type="number" min="160" max="1920" step="2" />
+          <label for="lteSize">Size</label>
+          <select id="lteSize">
+            <option value="640x480">640×480</option>
+            <option value="480x360">480×360</option>
+            <option value="320x240">320×240</option>
+            <option value="240x180">240×180</option>
+            <option value="160x120">160×120</option>
+          </select>
         </div>
         <div>
-          <label for="lteHeight">Height</label>
-          <input id="lteHeight" type="number" min="120" max="1080" step="2" />
+          <label for="lteFps">Frame rate (FPS)</label>
+          <select id="lteFps">
+            <option value="30">30</option>
+            <option value="20">20</option>
+            <option value="15">15</option>
+            <option value="10">10</option>
+            <option value="5">5</option>
+          </select>
         </div>
       </div>
       <div class="row">
         <div>
-          <label for="lteFps">Frame rate (FPS)</label>
-          <input id="lteFps" type="number" min="1" max="30" />
-        </div>
-        <div>
           <label for="lteKbit">Bitrate (kbit/s)</label>
           <input id="lteKbit" type="number" min="100" max="5000" step="10" />
         </div>
+        <div></div>
       </div>
       <div id="lteNow" class="hint" style="margin-top:8px; font-weight:600"></div>
       <div id="lteRec" class="hint" style="margin-top:4px"></div>
@@ -1499,7 +1509,23 @@ param write</code>
 
     // LTE video. The values live in the agent's config. The connectivity service only
     // reports which link is in use, so without it none of this applies.
-    let ltePresets = null, lteStored = null;
+    let ltePresets = null, lteStored = null, lteSuggestedKbit = null;
+
+    // A stored value that is not in the list (set by hand in the file) is still shown and kept.
+    function selectValue(sel, value, label) {
+      if (![...sel.options].some((o) => o.value === value)) sel.add(new Option(label, value));
+      sel.value = value;
+    }
+
+    function showLteAdvice() {
+      const rec = lteSuggestedKbit;
+      const over = rec && Number($("lteKbit").value) > rec;
+      $("lteRec").textContent = rec
+        ? "The last LTE speed test suggests up to " + rec + " kbit/s for video."
+          + (over ? " Warning: the bitrate above is higher, so video may freeze or lag." : "")
+        : "";
+      $("lteRec").style.color = over ? "#ffcc66" : "";
+    }
 
     function loadLte(cfg) {
       lteStored = cfg.lte || {};
@@ -1514,23 +1540,25 @@ param write</code>
       const p = custom
         ? ((lteStored && lteStored.custom) || (ltePresets && ltePresets.low))
         : (ltePresets && ltePresets[level]);
-      for (const id of ["lteWidth", "lteHeight", "lteFps", "lteKbit"]) $(id).disabled = !custom;
+      for (const id of ["lteSize", "lteFps", "lteKbit"]) $(id).disabled = !custom;
       $("lteFixed").style.display = custom ? "none" : "block";
       if (!p) return;
-      $("lteWidth").value = p.width;
-      $("lteHeight").value = p.height;
-      $("lteFps").value = p.fps;
+      selectValue($("lteSize"), p.width + "x" + p.height, p.width + "×" + p.height);
+      selectValue($("lteFps"), String(p.fps), String(p.fps));
       $("lteKbit").value = Math.round(p.bitrateBps / 1000);
+      showLteAdvice();
     }
     $("lteLevel").addEventListener("change", showLteValues);
+    $("lteKbit").addEventListener("input", showLteAdvice);
 
     function lteFromForm() {
       const level = $("lteLevel").value;
       const out = { level };
       if (level === "custom") {
+        const [width, height] = $("lteSize").value.split("x").map(Number);
         out.custom = {
-          width: Number($("lteWidth").value) || 0,
-          height: Number($("lteHeight").value) || 0,
+          width,
+          height,
           fps: Number($("lteFps").value) || 0,
           bitrateBps: (Number($("lteKbit").value) || 0) * 1000,
         };
@@ -1558,8 +1586,8 @@ param write</code>
         ? "Now: LTE. Sending up to " + now.lte.width + "x" + now.lte.height + ", " + now.lte.fps + " fps, "
           + Math.round(now.lte.bitrateBps / 1000) + " kbit/s, no audio."
         : "Now: not on LTE. The WiFi settings are in use.";
-      const rec = hint.recommended_video_kbps;
-      $("lteRec").textContent = rec ? "The last LTE speed test suggests up to " + rec + " kbit/s for video." : "";
+      lteSuggestedKbit = hint.recommended_video_kbps || null;
+      showLteAdvice();
     }
     loadLteHint();
     setInterval(loadLteHint, 15000);
