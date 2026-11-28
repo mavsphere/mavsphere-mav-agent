@@ -43,7 +43,10 @@ type ICEConfig struct {
 // for a given VideoRoom (roomID). On error it will auto-restart the pipeline
 // with exponential backoff until Stop or context cancellation.
 type Manager struct {
-	mu sync.Mutex
+	// opMu serialises Start, ForceRestart and Stop. mu guards the fields below and
+	// must never be held while waiting for a child process to exit.
+	opMu sync.Mutex
+	mu   sync.Mutex
 
 	conf     *cfg.AgentConfig
 	videoDev string
@@ -212,35 +215,22 @@ func (m *Manager) Start(ctx context.Context, roomID int64) error {
 		return fmt.Errorf("stream.Manager.Start: invalid roomID %d", roomID)
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
 
 	// Idempotent for same-room starts: never restart because viewers spam START_VIDEO.
+	m.mu.Lock()
 	if m.cmd != nil && m.roomID == roomID {
 		m.logf("[stream] START_VIDEO ignored; already publishing roomId=%d (healthy=%v ice=%s)",
 			roomID, m.healthy, m.lastICEState)
+		m.mu.Unlock()
 		return nil
 	}
+	m.mu.Unlock()
 
 	// Stop any existing pipeline/supervisor (room switch or previously stopped).
-	if m.stopCh != nil {
-		close(m.stopCh)
-		m.stopCh = nil
-	}
-	if m.cmd != nil {
-		m.gracefulTerminate(m.cmd, "switch_room", 5*time.Second)
-		time.Sleep(300 * time.Millisecond)
-		m.cmd = nil
-		m.procDone = nil
-	}
-
-	m.roomID = roomID
-	m.healthy = false
-	m.lastICEState = ""
-	m.lastHealthy = time.Time{}
-	m.stopCh = make(chan struct{})
-
-	go m.runLoop(ctx, roomID, m.stopCh)
+	m.shutdown("switch_room")
+	m.launch(ctx, roomID)
 	return nil
 }
 
@@ -250,49 +240,58 @@ func (m *Manager) ForceRestart(ctx context.Context, roomID int64) error {
 		return fmt.Errorf("stream.Manager.ForceRestart: invalid roomID %d", roomID)
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
 
-	if m.stopCh != nil {
-		close(m.stopCh)
-		m.stopCh = nil
-	}
-	if m.cmd != nil {
-		m.gracefulTerminate(m.cmd, "restart_request", 5*time.Second)
-		time.Sleep(300 * time.Millisecond)
-		m.cmd = nil
-		m.procDone = nil
-	}
-
-	m.roomID = roomID
-	m.healthy = false
-	m.lastICEState = ""
-	m.lastHealthy = time.Time{}
-	m.stopCh = make(chan struct{})
-
-	go m.runLoop(ctx, roomID, m.stopCh)
+	m.shutdown("restart_request")
+	m.launch(ctx, roomID)
 	return nil
 }
 
 // Stop terminates any running pipeline and stops the supervisor loop.
 func (m *Manager) Stop() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
 
+	m.shutdown("stop")
+}
+
+// shutdown stops the supervisor loop and its child process, then resets state.
+// The caller must hold opMu and must not hold mu.
+func (m *Manager) shutdown(reason string) {
+	m.mu.Lock()
 	if m.stopCh != nil {
 		close(m.stopCh)
 		m.stopCh = nil
 	}
-	if m.cmd != nil {
-		m.gracefulTerminate(m.cmd, "stop", 5*time.Second)
+	cmd := m.cmd
+	m.mu.Unlock()
+
+	// gracefulTerminate takes mu itself, and so does runLoop when the child exits.
+	if cmd != nil {
+		m.gracefulTerminate(cmd, reason, 5*time.Second)
 		time.Sleep(300 * time.Millisecond)
-		m.cmd = nil
-		m.procDone = nil
 	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.cmd = nil
+	m.procDone = nil
 	m.roomID = 0
 	m.healthy = false
 	m.lastICEState = ""
 	m.lastHealthy = time.Time{}
+}
+
+// launch starts a new supervisor loop. The caller must hold opMu.
+func (m *Manager) launch(ctx context.Context, roomID int64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.roomID = roomID
+	m.stopCh = make(chan struct{})
+
+	go m.runLoop(ctx, roomID, m.stopCh)
 }
 
 // videoAttempt describes a single ordered pipeline attempt.
@@ -520,17 +519,6 @@ func (m *Manager) runLoop(ctx context.Context, roomID int64, stopCh chan struct{
 
 			done := make(chan struct{})
 
-			func() {
-				m.mu.Lock()
-				defer m.mu.Unlock()
-				m.cmd = cmd
-				m.procDone = done
-				// Reset health markers for this new process.
-				m.healthy = false
-				m.lastICEState = ""
-				m.lastHealthy = time.Time{}
-			}()
-
 			// Structured attempt log
 			if strings.EqualFold(a.codec, "h264") {
 				m.logf("[stream] starting gst-launch (attempt %d/%d, codec=%s, enc=%s, mjpg=%v, %dx%d@%d): gst-launch-1.0 %s",
@@ -542,18 +530,29 @@ func (m *Manager) runLoop(ctx context.Context, roomID int64, stopCh chan struct{
 
 			startedAt := time.Now()
 
-			if err := cmd.Start(); err != nil {
+			// Check for a stop and start the child under one lock, so a concurrent
+			// shutdown either prevents the launch or sees the running process.
+			m.mu.Lock()
+			select {
+			case <-stopCh:
+				m.mu.Unlock()
+				m.logf("[stream] stop requested, stopping publisher loop for room %d", roomID)
+				return
+			default:
+			}
+			startErr := cmd.Start()
+			if startErr == nil {
+				m.cmd = cmd
+				m.procDone = done
+				// Reset health markers for this new process.
+				m.healthy = false
+				m.lastICEState = ""
+				m.lastHealthy = time.Time{}
+			}
+			m.mu.Unlock()
+
+			if err := startErr; err != nil {
 				// Failed to start at all: try next attempt
-				func() {
-					m.mu.Lock()
-					defer m.mu.Unlock()
-					if m.cmd == cmd {
-						m.cmd = nil
-					}
-					if m.procDone == done {
-						m.procDone = nil
-					}
-				}()
 				close(done)
 
 				lastErr = err
