@@ -8,7 +8,7 @@
 
 - Raspberry Pi 4B running Ubuntu 22.04 or 24.04 (64-bit). Raspberry Pi OS (Bookworm, 64-bit) also works.
 - A MavSphere operator account with Primary Pilot status and at least one MAV registered.
-- Your MAV's ID and your account credentials from the MavSphere dashboard.
+- Access to your MavSphere account in a browser, to pair the agent.
 - A USB cable **or** GPIO wiring to connect the Pi to your flight controller.
 - The Pi connected to your local network via Ethernet or Wi-Fi.
 
@@ -52,15 +52,18 @@ ls /dev/ttyAMA0
 
 ---
 
-## Step 2 — Run the one-line installer
+## Step 2 — Run the installer
 
 On the Pi, run:
 
 ```bash
-curl -fsSL https://mavsphere.com/downloads/setup_pi.sh | sudo bash
+curl -fsSL https://mavsphere.com/downloads/setup_mav_agent.sh -o setup_mav_agent.sh
+sudo bash setup_mav_agent.sh
 ```
 
-This script installs Docker, MAVProxy, and the MavSphere agent as systemd services that start on boot. It also creates a config file at `/etc/mavsphere/config.json` which you will edit in the next step.
+The script installs Docker, MAVProxy and the MavSphere agent as systemd services that start on boot. It asks which serial port your flight controller is on, and creates `/etc/mavsphere/config.json`.
+
+(`curl ... | sudo bash` also works, but it picks the serial port without asking.)
 
 After the script finishes, the agent web UI is available at:
 
@@ -68,39 +71,27 @@ After the script finishes, the agent web UI is available at:
 http://<your-pi-ip>:8090/
 ```
 
-Open that address in a browser on any device on the same network.
-
 ---
 
-## Step 3 — Configure the agent
+## Step 3 — Pair and configure the agent
 
-Open `http://<pi-ip>:8090/` in your browser. You will see the MAVSphere Agent Configuration panel.
+Open `http://<pi-ip>:8090/` in your browser.
 
-Fill in the following fields:
+**Pair the agent**
 
-**Basics**
-
-| Field | What to enter |
-|---|---|
-| MAV ID | The numeric ID of your MAV from the MavSphere dashboard |
-| Username | Your MavSphere account email |
-| Password | Your MavSphere account password |
+1. If no code is shown, click **Start pairing**.
+2. In MavSphere, go to **Manage MAVs → Agent Tokens**, click **Enter pairing code** and enter the code.
+3. The agent saves its token and MAV ID and reconnects. No username or password is stored on the Pi.
 
 **Backend**
 
-Leave the Backend URL and WebSocket URL as-is if you are connecting to the live MavSphere service. They default to `https://mavsphere.com` and `wss://mavsphere.com/api/ws/agent`.
+Leave the Backend URL and WebSocket URL as they are for the live MavSphere service (`https://mavsphere.com` and `wss://mavsphere.com/api/ws/agent`).
 
 **MAVLink Connection**
 
-This tells the agent how to receive MAVLink data. The installer sets up MAVProxy as a bridge between your flight controller and the agent, so the correct setting depends on how you connected the FC in Step 1.
+MAVProxy owns the serial port and forwards MAVLink to the agent. Leave the connection type as **UDP via MAVProxy**, host `0.0.0.0`, port `14600` (`udp:0.0.0.0:14600`), whether the flight controller is on USB or UART.
 
-| Connection type | FC wiring | Agent setting |
-|---|---|---|
-| UDP via MAVProxy (default) | USB (`/dev/ttyACM0`) | `udp:127.0.0.1:14600` |
-| UDP via MAVProxy (default) | GPIO UART (`/dev/ttyAMA0`) | `udp:127.0.0.1:14600` |
-| Serial direct (no MAVProxy) | USB or UART | `serial:/dev/ttyACM0:57600` |
-
-For most setups, leave the connection type as **UDP via MAVProxy** and the host as `127.0.0.1` port `14600`. This is what the installer configures by default.
+Do not choose a serial connection while MAVProxy is running: the two would compete for the port.
 
 **Vehicle type and control gates**
 
@@ -112,9 +103,9 @@ Click **Save & Restart Agent** when done.
 
 ---
 
-## Step 4 — Tell MAVProxy which serial port to use
+## Step 4 — Change the MAVProxy serial port (if needed)
 
-The installer creates a MAVProxy systemd service. By default it reads from `/dev/ttyAMA0` at 57600 baud (GPIO UART). If your flight controller is on USB, update the service:
+The serial port is chosen when the installer runs. To change it later:
 
 Edit `/etc/systemd/system/mavproxy.service` and change the `--master=` line to match your port:
 
@@ -163,7 +154,7 @@ If the status shows no data, check:
 
 A few ArduPilot parameters are important for MavSphere to work correctly.
 
-Connect to the vehicle with MAVProxy or QGroundControl (QGC is available at `http://<pi-ip>:14550` once MAVProxy is running) and set:
+Connect to the vehicle with MAVProxy or QGroundControl (over UDP to `<pi-ip>:14550` once MAVProxy is running) and set:
 
 ```
 param set SYSID_MYGCS 252
@@ -193,7 +184,7 @@ Log into MavSphere and open **Manage MAVs**. Your vehicle should show as **ACTIV
 
 ## Video streaming
 
-The agent streams video via WebRTC through the Janus media server. The installer configures Janus automatically.
+The agent streams video via WebRTC through the MavSphere Janus media server. The installer sets its address in the config.
 
 By default the agent uses H.264 hardware encoding on the Pi (`v4l2h264enc`) at 960×540, 30fps, 1.5 Mbps. These settings work well on a 4G connection. You can adjust them in the agent web UI under **Video**.
 
@@ -202,6 +193,16 @@ The camera must be a V4L2-compatible USB webcam or the Pi Camera Module (using t
 ```bash
 v4l2-ctl --list-devices
 ```
+
+---
+
+## Updating
+
+```bash
+sudo systemctl restart mavsphere-agent
+```
+
+This pulls the latest agent image and recreates the container. Your config in `/etc/mavsphere` is kept.
 
 ---
 

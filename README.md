@@ -14,7 +14,7 @@ It runs on a companion computer (Raspberry Pi or similar) alongside the vehicle 
 
 ## Prerequisites
 
-- Go 1.22+ (for building from source)
+- Go 1.23+ (for building from source)
 - Docker and Docker Compose (for running via the provided scripts)
 - GStreamer (for video streaming):
 
@@ -36,45 +36,60 @@ sudo apt install -y \
 
 ## Quick start (Raspberry Pi)
 
-The easiest way to get started is the setup script:
+The easiest way to get started is the setup script. Download it and run it, so that it can ask which serial port your flight controller is on:
 
 ```bash
-curl -fsSL https://mavsphere.com/downloads/setup_pi.sh -o setup_pi.sh
-chmod +x setup_pi.sh
-sudo ./setup_pi.sh
+curl -fsSL https://mavsphere.com/downloads/setup_mav_agent.sh -o setup_mav_agent.sh
+sudo bash setup_mav_agent.sh
 ```
 
-This installs Docker, MAVProxy, creates the config file, and sets up systemd services that start automatically on boot.
+This installs Docker and MAVProxy, creates `/etc/mavsphere/config.json`, and sets up systemd services that start on boot.
 
-After setup, the agent web UI is available at:
+Then open the agent web UI and pair the agent with your MavSphere account:
 
 ```
-http://<pi-ip>:8484/
+http://<pi-ip>:8090/
 ```
+
+The web UI has no login, so only run the agent on networks you trust. See [SETUP.md](./SETUP.md) for the full guide.
+
+### Updating
+
+The agent service pulls the latest image every time it starts:
+
+```bash
+sudo systemctl restart mavsphere-agent
+```
+
+Re-run the setup script only when the script itself has changed. It keeps `config.json` but rewrites `docker-compose.yml` and `mavproxy.service`, so back up any edits to those first.
+
+### Optional: connectivity add-on
+
+[mavsphere-agent-connectivity](https://github.com/mikeautomates/mavsphere-agent-connectivity) adds LTE fallback, a setup hotspot and status displays. The agent works without it.
 
 ---
 
 ## Configuration
 
-Copy the example config and edit it:
+The setup script creates the config for you. To configure the agent by hand, copy the example and edit it:
 
 ```bash
 cp config.json.example config.json
 ```
 
-### Required fields
+### Main fields
 
 | Field | Description |
 |---|---|
-| `mavId` | Your MAV ID — visible in the MavSphere UI |
+| `mavId` | Your MAV ID. Filled in automatically by pairing |
+| `agentToken` | Filled in automatically by pairing. Treat it like a password |
 | `backendUrl` | MavSphere backend URL, e.g. `https://mavsphere.com` |
 | `backendWsUrl` | WebSocket URL, e.g. `wss://mavsphere.com/api/ws/agent` |
 | `janusUrl` | Janus WebSocket URL, e.g. `wss://mavsphere.com/janus` |
-| `username` | Your MavSphere login email |
-| `password` | Your MavSphere password |
-| `mavlinkConnection` | MAVLink connection string, e.g. `udp:0.0.0.0:14551` |
+| `mavlinkConnection` | MAVLink connection string. Default `udp:0.0.0.0:14600` (listen for MAVProxy) |
+| `agentGcsId` | MAVLink system ID the agent uses, e.g. `252` |
 
-See `config.json.example` for the full reference including camera and ICE configuration.
+No username or password is stored on the device. See `config.json.example` for an example.
 
 ---
 
@@ -188,7 +203,5 @@ sudo tc qdisc del dev wlan0 root
 ## Contributing
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md) for the contribution workflow, CLA requirements, and code style guide.
-
-This repository requires a signed CLA before pull requests can be merged. Agent contributions may be used in the commercial MAV product under the terms described in the CLA.
 
 The MAV agent is MIT licensed. See [LICENSE.txt](./LICENSE.txt).
