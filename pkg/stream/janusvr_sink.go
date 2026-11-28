@@ -344,7 +344,7 @@ func (m *Manager) runLoop(ctx context.Context, roomID int64, stopCh chan struct{
 		var startedOK bool
 
 		for i, a := range attempts {
-			pipeline := m.buildPipelineForAttempt(roomID, a, !disableAudio.Load())
+			pipeline := m.buildPipelineForAttempt(roomID, a, !disableAudio.Load() && !audioMuted(m.conf))
 
 			args := []string{"-e"}
 			args = append(args, strings.Fields(pipeline)...)
@@ -1021,6 +1021,56 @@ func buildVideoSrc(videoDev string, pixFmt string, width, height, fpsNum, fpsDen
 	)
 }
 
+func audioMuted(conf *cfg.AgentConfig) bool {
+	return conf != nil && conf.VideoOutput != nil && conf.VideoOutput.MuteAudio
+}
+
+// outputShape works out what to encode from what the camera captures. The configured
+// size is a bounding box: the camera's shape is kept (even numbers) and neither the size
+// nor the frame rate is ever raised.
+func outputShape(conf *cfg.AgentConfig, width, height, fpsNum, fpsDen int) (w, h, fn, fd int, changed bool) {
+	w, h, fn, fd = width, height, fpsNum, fpsDen
+	o := conf.VideoOutput
+	if o == nil || width <= 0 || height <= 0 {
+		return
+	}
+	if o.Width > 0 && o.Height > 0 {
+		scale := math.Min(float64(o.Width)/float64(width), float64(o.Height)/float64(height))
+		if scale < 1 {
+			w = int(math.Round(float64(width)*scale/2)) * 2
+			h = int(math.Round(float64(height)*scale/2)) * 2
+			changed = true
+		}
+	}
+	if o.Fps > 0 && fpsDen > 0 && o.Fps*fpsDen < fpsNum {
+		fn, fd = o.Fps, 1
+		changed = true
+	}
+	return
+}
+
+// outputScaler is the pipeline step between camera and encoder; empty when nothing changes.
+func outputScaler(conf *cfg.AgentConfig, width, height, fpsNum, fpsDen int) string {
+	w, h, fn, fd, changed := outputShape(conf, width, height, fpsNum, fpsDen)
+	if !changed {
+		return ""
+	}
+	return fmt.Sprintf("videorate drop-only=true ! videoscale ! "+
+		"video/x-raw,width=%d,height=%d,framerate=%d/%d,pixel-aspect-ratio=1/1 ! ", w, h, fn, fd)
+}
+
+// keyframeDistance is the gap between keyframes, in encoded frames.
+func keyframeDistance(conf *cfg.AgentConfig, fpsNum, fpsDen int) int {
+	o := conf.VideoOutput
+	if o == nil || o.KeyframeMs <= 0 || fpsNum <= 0 || fpsDen <= 0 {
+		return keyIntForFps(fpsNum, fpsDen)
+	}
+	if n := fpsNum * o.KeyframeMs / (fpsDen * 1000); n > 1 {
+		return n
+	}
+	return 1
+}
+
 func buildVideoChain(conf *cfg.AgentConfig, videoDev string, pixFmt string, width, height, fpsNum, fpsDen int) string {
 	codec := strings.ToLower(strings.TrimSpace(conf.VideoCodec))
 
@@ -1042,13 +1092,18 @@ func buildVideoChain(conf *cfg.AgentConfig, videoDev string, pixFmt string, widt
 	if codec == "" || codec == "vp8" {
 		// Ensure vp8enc always receives a supported raw format (I420 is the safe default).
 		src := buildVideoSrc(videoDev, pixFmt, width, height, fpsNum, fpsDen, isPreferMJPG(conf))
-		keyInt := keyIntForFps(fpsNum, fpsDen)
+		_, _, outNum, outDen, _ := outputShape(conf, width, height, fpsNum, fpsDen)
+		keyInt := keyframeDistance(conf, outNum, outDen)
+		rate := ""
+		if o := conf.VideoOutput; o != nil && o.BitrateBps > 0 {
+			rate = fmt.Sprintf("target-bitrate=%d end-usage=cbr ", o.BitrateBps)
+		}
 		return fmt.Sprintf(
-			"%s"+
+			"%s%s"+
 				"videoconvert ! video/x-raw,format=I420 ! "+
-				"vp8enc deadline=1 keyframe-max-dist=%d lag-in-frames=0 cpu-used=6 threads=4 error-resilient=1 ! "+
+				"vp8enc deadline=1 %skeyframe-max-dist=%d lag-in-frames=0 cpu-used=6 threads=4 error-resilient=1 ! "+
 				"queue max-size-buffers=2 leaky=downstream ! sink.",
-			src, keyInt,
+			src, outputScaler(conf, width, height, fpsNum, fpsDen), rate, keyInt,
 		)
 	}
 
@@ -1082,7 +1137,12 @@ func buildVideoChain(conf *cfg.AgentConfig, videoDev string, pixFmt string, widt
 			// If you ever allow HW to force a different fps, you may want to recompute keyInt here.
 		}
 
-		keyInt := keyIntForFps(fpsNum, fpsDen)
+		outW, outH, outNum, outDen, _ := outputShape(conf, width, height, fpsNum, fpsDen)
+		keyInt := keyframeDistance(conf, outNum, outDen)
+		bitrate := conf.H264BitrateBps
+		if o := conf.VideoOutput; o != nil && o.BitrateBps > 0 {
+			bitrate = o.BitrateBps
+		}
 
 		profile := strings.ToLower(strings.TrimSpace(conf.H264Profile))
 		if profile == "" {
@@ -1104,7 +1164,7 @@ func buildVideoChain(conf *cfg.AgentConfig, videoDev string, pixFmt string, widt
 		}
 
 		h264LevelCaps := "3.1"
-		if width*height > 1280*720 {
+		if outW*outH > 1280*720 {
 			h264LevelCaps = "4"
 		}
 
@@ -1117,7 +1177,7 @@ func buildVideoChain(conf *cfg.AgentConfig, videoDev string, pixFmt string, widt
 			encElem = fmt.Sprintf(
 				`v4l2h264enc output-io-mode=mmap capture-io-mode=mmap `+
 					`extra-controls="controls,video_bitrate=%d,repeat_sequence_header=1,video_gop_size=%d,h264_i_frame_period=%d"`,
-				conf.H264BitrateBps,
+				bitrate,
 				keyInt,
 				keyInt,
 			)
@@ -1126,12 +1186,12 @@ func buildVideoChain(conf *cfg.AgentConfig, videoDev string, pixFmt string, widt
 			// bframes=0 avoids reordering latency.
 			encElem = fmt.Sprintf(
 				"x264enc tune=zerolatency bitrate=%d speed-preset=ultrafast key-int-max=%d bframes=0",
-				conf.H264BitrateBps/1000, keyInt,
+				bitrate/1000, keyInt,
 			)
 		default:
 			encElem = fmt.Sprintf(
 				`v4l2h264enc extra-controls="controls,video_bitrate=%d,repeat_sequence_header=1"`,
-				conf.H264BitrateBps,
+				bitrate,
 			)
 		}
 
@@ -1155,7 +1215,7 @@ func buildVideoChain(conf *cfg.AgentConfig, videoDev string, pixFmt string, widt
 		}
 
 		return fmt.Sprintf(
-			"%s"+
+			"%s%s"+
 				"queue max-size-buffers=2 leaky=downstream ! "+
 				"videoconvert ! video/x-raw,format=%s ! "+
 				"%s ! "+
@@ -1163,7 +1223,7 @@ func buildVideoChain(conf *cfg.AgentConfig, videoDev string, pixFmt string, widt
 				"video/x-h264,profile=(string)%s,level=(string)%s,stream-format=(string)byte-stream,alignment=(string)au ! "+
 				"%s"+
 				"queue max-size-buffers=2 leaky=downstream ! sink.",
-			src, formatCaps, encElem, sdpProfile, h264LevelCaps, parseChain,
+			src, outputScaler(conf, width, height, fpsNum, fpsDen), formatCaps, encElem, sdpProfile, h264LevelCaps, parseChain,
 		)
 	}
 

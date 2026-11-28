@@ -11,6 +11,40 @@ import (
 	"sync"
 )
 
+// VideoOutput scales and thins the picture between the camera and the encoder.
+// The camera still captures in one of its own modes. A zero field means "leave it
+// as it is", so a nil or empty VideoOutput does not change the pipeline.
+type VideoOutput struct {
+	Width      int  `json:"width,omitempty"`  // with Height: the largest picture to encode
+	Height     int  `json:"height,omitempty"` // the camera's shape is kept, and it is never enlarged
+	Fps        int  `json:"fps,omitempty"`
+	BitrateBps int  `json:"bitrateBps,omitempty"` // applies to VP8 as well as H.264
+	KeyframeMs int  `json:"keyframeMs,omitempty"`
+	MuteAudio  bool `json:"muteAudio,omitempty"`
+}
+
+func (o *VideoOutput) validate() error {
+	if o == nil {
+		return nil
+	}
+	if (o.Width == 0) != (o.Height == 0) {
+		return fmt.Errorf("videoOutput: width and height must both be set")
+	}
+	if o.Width != 0 && (o.Width < 160 || o.Width > 1920 || o.Height < 120 || o.Height > 1080) {
+		return fmt.Errorf("videoOutput: size must be between 160x120 and 1920x1080")
+	}
+	if o.Fps < 0 || o.Fps > 30 {
+		return fmt.Errorf("videoOutput: fps must be 1..30")
+	}
+	if o.BitrateBps != 0 && (o.BitrateBps < 50_000 || o.BitrateBps > 20_000_000) {
+		return fmt.Errorf("videoOutput: bitrateBps out of range (expected 50000..20000000)")
+	}
+	if o.KeyframeMs != 0 && (o.KeyframeMs < 200 || o.KeyframeMs > 10_000) {
+		return fmt.Errorf("videoOutput: keyframeMs out of range (expected 200..10000)")
+	}
+	return nil
+}
+
 type AgentConfig struct {
 	// IDs and endpoints
 	// MavID is the backend MAV this agent is paired to.
@@ -92,6 +126,10 @@ type AgentConfig struct {
 	// "AUTO" (default): follow PreferMJPG behaviour and available modes.
 	// "MJPG" | "YUYV" | "H264": force that camera output mode when available.
 	VideoPixFmt string `json:"videoPixFmt,omitempty"`
+
+	// Optional downscaling before the encoder, e.g. for a mobile data link.
+	// Normally written by the connectivity service.
+	VideoOutput *VideoOutput `json:"videoOutput,omitempty"`
 
 	// General bit rates set on sink regardless of encoder
 	WebRTCStartBitrateBps int `json:"webrtcStartBitrateBps"`
@@ -410,6 +448,10 @@ func SaveConfig(path string, cfg *AgentConfig) error {
 		if cfg.VideoWidth > 1920 || cfg.VideoHeight > 1080 {
 			return fmt.Errorf("Pi HW H.264 supports up to 1920x1080; reduce resolution")
 		}
+	}
+
+	if err := cfg.VideoOutput.validate(); err != nil {
+		return err
 	}
 
 	// --- WebRTC bitrate envelope (applies to all codecs via janusvrwebrtcsink) ---

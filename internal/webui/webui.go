@@ -144,6 +144,8 @@ func Start(addr, cfgPath string) *Server {
 				incoming.JanusURL = j
 			}
 
+			keepVideoOutput(&incoming, config.GetConfig())
+
 			if err := config.SaveConfig(s.cfgPath, &incoming); err != nil {
 				// The config package performs static validation (e.g. fixed resolution allow-lists).
 				// The streaming pipeline already snaps to camera-supported modes at runtime, so for
@@ -489,6 +491,14 @@ func saveConfigRelaxed(path string, conf *config.AgentConfig) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+// keepVideoOutput carries videoOutput over when a client does not send it. The settings
+// page does not know the field, so saving there must not silently drop it. Send {} to clear it.
+func keepVideoOutput(incoming, current *config.AgentConfig) {
+	if incoming.VideoOutput == nil && current != nil {
+		incoming.VideoOutput = current.VideoOutput
+	}
 }
 
 // connectivityURL is where the connectivity service answers on the Pi (host networking).
