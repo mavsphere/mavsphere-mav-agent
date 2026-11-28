@@ -121,6 +121,12 @@
       line-height: 2;
     }
     .pair-steps li { margin-left: 16px; }
+    /* Make expandable sections look clickable */
+    details > summary { padding:10px 14px; background:#14213d; border:1px solid #2d4780; border-radius:10px; }
+    details > summary:hover { background:#1a2b52; border-color:#2e5aff; }
+    details > summary::after { content:"click to show"; float:right; font-size:12px; font-weight:400; opacity:.7; }
+    details[open] > summary { margin-bottom:10px; }
+    details[open] > summary::after { content:"click to hide"; }
   </style>
 </head>
 <body>
