@@ -261,6 +261,14 @@ func Start(addr, cfgPath string) *Server {
 		shutdownHandler(health, connectivityURL())(w, r)
 	})
 
+	// Link test and CAKE rate, both done by the connectivity service.
+	mux.HandleFunc("/api/linktest", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		health := s.health
+		s.mu.Unlock()
+		linkTestHandler(health, connectivityURL())(w, r)
+	})
+
 	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", "GET")
