@@ -406,6 +406,38 @@
       <div id="lteRec" class="hint" style="margin-top:4px"></div>
     </div>
 
+    <div id="linkTest" class="videoBox" style="display:none">
+      <h3>LTE link test</h3>
+      <div class="hint">
+        <b>Signal check</b> takes about 15 s and uses almost no data: use it to compare antenna positions.
+        <b>Full test</b> uploads at rising speeds for up to 3 minutes (up to about 17 MB) to find where delay builds up.
+        Stop the video first, and keep the vehicle still and disarmed.
+      </div>
+      <label for="ltLabel">Where are you testing? (optional)</label>
+      <input id="ltLabel" maxlength="40" placeholder="e.g. upstairs window" />
+      <div class="actions">
+        <button type="button" id="ltQuick">Signal check</button>
+        <button type="button" id="ltFull">Full test</button>
+        <button type="button" id="ltCancel" style="display:none">Cancel</button>
+        <span id="ltStatus" class="muted" role="status"></span>
+      </div>
+      <div id="ltResult" style="margin-top:10px"></div>
+      <div id="ltSuggest" style="display:none; margin-top:10px">
+        <div id="ltSuggestText" style="font-weight:600"></div>
+        <div class="actions">
+          <button type="button" id="ltUseCake">Use this CAKE rate</button>
+          <button type="button" id="ltUseVideo">Fill in LTE video</button>
+        </div>
+      </div>
+      <label for="ltCake">CAKE upload limit (kbit/s, blank for automatic)</label>
+      <div class="actions" style="margin-top:0">
+        <input id="ltCake" type="number" min="80" max="100000" step="10" style="width:160px" />
+        <button type="button" id="ltSetCake">Set</button>
+        <span id="ltCakeNow" class="muted"></span>
+      </div>
+      <div id="ltHistory" style="margin-top:10px; overflow-x:auto"></div>
+    </div>
+
     <h3>Connectivity (ICE)</h3>
     <div class="row">
       <div>
@@ -1521,7 +1553,7 @@ param write</code>
       const rec = lteSuggestedKbit;
       const over = rec && Number($("lteKbit").value) > rec;
       $("lteRec").textContent = rec
-        ? "The last LTE speed test suggests up to " + rec + " kbit/s for video."
+        ? "The last LTE test suggests up to " + rec + " kbit/s for video."
           + (over ? " Warning: the bitrate above is higher, so video may freeze or lag." : "")
         : "";
       $("lteRec").style.color = over ? "#ffcc66" : "";
@@ -1591,6 +1623,127 @@ param write</code>
     }
     loadLteHint();
     setInterval(loadLteHint, 15000);
+
+    // LTE link test. The connectivity service does the work; results can quote a typed label,
+    // so everything is put on the page as text, never as HTML.
+    let ltSuggestion = null, ltTimer = null, ltRunning = false;
+
+    function ltTable(rows) {
+      const t = document.createElement("table");
+      t.style.cssText = "width:100%; border-collapse:collapse; font-size:12px";
+      rows.forEach((cells, i) => {
+        const tr = t.insertRow();
+        for (const c of cells) {
+          const td = document.createElement(i ? "td" : "th");
+          td.textContent = c;
+          td.style.cssText = "text-align:left; padding:3px 8px 3px 0; border-bottom:1px solid #23365e";
+          tr.appendChild(td);
+        }
+      });
+      return t;
+    }
+
+    function ltShow(d) {
+      $("linkTest").style.display = d.available ? "block" : "none";
+      if (!d.available) return;
+      const c = d.current;
+      ltRunning = !!d.running;
+      $("ltQuick").disabled = $("ltFull").disabled = ltRunning;
+      $("ltCancel").style.display = ltRunning ? "inline-block" : "none";
+      if (ltRunning) $("ltStatus").textContent = "Testing: " + c.phase + "…";
+      else if (c) $("ltStatus").textContent = c.error || "Done.";
+
+      const last = c || d.history[0];
+      const box = $("ltResult");
+      box.replaceChildren();
+      if (last) {
+        const rows = [["Measure", "Result"]];
+        const r = last.radio, i = last.idle;
+        if (r) rows.push(["Signal (RSRP)", r.rsrp + " dBm, " + r.rating + " (" + r.rsrp_min + " to " + r.rsrp_max + ")"],
+                         ["Quality (RSRQ) / band", r.rsrq + " dB / band " + r.band]);
+        if (i) rows.push(["Idle ping", i.ms === null ? "no reply" : i.ms + " ms (worst " + i.max_ms + " ms), " + i.loss_pct + "% lost"]);
+        box.appendChild(ltTable(rows));
+        if (last.steps.length) {
+          const words = { ok: "OK", queueing: "delay builds up", "link limit": "link cannot go faster" };
+          box.appendChild(ltTable([["Tried (kbit/s)", "Sent", "Ping", "Lost", "Result"]].concat(last.steps.map(s =>
+            [s.rate_kbit, s.sent_kbit || "-", s.ping_ms === null ? "none" : s.ping_ms + " ms", s.loss_pct + "%", words[s.result] || s.result]))));
+        }
+      }
+
+      const full = (c && c.kind === "full") ? c : d.history.find(h => h.kind === "full" && !h.error);
+      ltSuggestion = !ltRunning && full && full.recommend ? full.recommend : null;
+      $("ltSuggest").style.display = ltSuggestion ? "block" : "none";
+      if (ltSuggestion) {
+        const s = ltSuggestion;
+        $("ltSuggestText").textContent = !s.cake_kbit
+          ? "No speed kept delay low. This link is too weak to use; try another position."
+          : "Suggested: CAKE " + s.cake_kbit + " kbit/s, " + (s.video
+              ? "video " + s.video.width + "×" + s.video.height + " at " + s.video.fps + " fps, " + s.video_kbps + " kbit/s."
+              : "but that is too little for video.");
+        $("ltUseCake").style.display = s.cake_kbit ? "inline-block" : "none";
+        $("ltUseVideo").style.display = s.video ? "inline-block" : "none";
+      }
+
+      const k = d.cake;
+      $("ltCakeNow").textContent = (k.setting ? "Fixed at " + k.setting : "Automatic (" + k.auto + ")") +
+        " kbit/s" + (k.applied ? ", applied now: " + k.applied : ", not applied now");
+      if (document.activeElement !== $("ltCake")) $("ltCake").value = k.setting || "";
+
+      const hist = $("ltHistory");
+      hist.replaceChildren();
+      if (d.history.length) {
+        hist.appendChild(ltTable([["When", "Where", "Test", "RSRP", "Ping", "Best CAKE"]].concat(d.history.map(h =>
+          [new Date(h.started * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" }), h.label || "-",
+           h.kind === "full" ? "full" : "signal", h.radio ? h.radio.rsrp : "-",
+           h.idle && h.idle.ms !== null ? h.idle.ms + " ms" : "-",
+           h.error ? "failed" : (h.recommend && h.recommend.cake_kbit) || "-"]))));
+      }
+    }
+
+    async function ltLoad() {
+      clearTimeout(ltTimer);
+      try {
+        const res = await fetch("/api/linktest", { cache: "no-store" });
+        ltShow(await res.json());
+      } catch (e) { /* the agent may be restarting */ }
+      ltTimer = setTimeout(ltLoad, ltRunning ? 2000 : 15000);
+    }
+
+    async function ltPost(body) {
+      try {
+        const res = await fetch("/api/linktest", { method: "POST",
+          headers: { "Content-Type": "application/json", "X-MavSphere-Action": "linktest" }, body: JSON.stringify(body) });
+        if (!res.ok) { $("ltStatus").textContent = await res.text(); return false; }
+      } catch (e) { $("ltStatus").textContent = "Could not reach the agent."; return false; }
+      await ltLoad();
+      return true;
+    }
+
+    $("ltQuick").addEventListener("click", () => ltPost({ action: "start", kind: "quick", label: $("ltLabel").value }));
+    $("ltFull").addEventListener("click", () => {
+      if (confirm("The full test fills the LTE link. Control and video over LTE will be delayed or lost while it runs. Is the vehicle still and safe?"))
+        ltPost({ action: "start", kind: "full", label: $("ltLabel").value });
+    });
+    $("ltCancel").addEventListener("click", () => ltPost({ action: "cancel" }));
+    $("ltSetCake").addEventListener("click", () => {
+      const v = $("ltCake").value.trim();
+      $("ltCake").blur();
+      ltPost({ action: "cake", kbit: v ? Math.round(Number(v)) : null });
+    });
+    $("ltUseCake").addEventListener("click", () => ltPost({ action: "cake", kbit: ltSuggestion.cake_kbit }));
+    $("ltUseVideo").addEventListener("click", () => {
+      const s = ltSuggestion;
+      $("lteLevel").value = "custom";
+      showLteValues();
+      const size = s.video.width + "x" + s.video.height;
+      selectValue($("lteSize"), size, size.replace("x", "×"));
+      selectValue($("lteFps"), String(s.video.fps), String(s.video.fps));
+      $("lteKbit").value = s.video_kbps;
+      $("lteVideo").style.display = "block";
+      showLteAdvice();
+      $("ltStatus").textContent = "LTE video filled in. Press Save & Restart Agent to use it.";
+    });
+    ltLoad();
     loadConfig();
     pollHealth();
   </script>

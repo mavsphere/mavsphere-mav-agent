@@ -65,7 +65,7 @@ Re-run the setup script only when the script itself has changed. It keeps `confi
 
 ### Optional: connectivity add-on
 
-[mavsphere-agent-connectivity](https://github.com/mavsphere/mavsphere-agent-connectivity) adds LTE fallback, a setup hotspot and status displays. The agent works without it.
+[mavsphere-agent-connectivity](https://github.com/mavsphere/mavsphere-agent-connectivity) adds LTE fallback, a setup hotspot and status displays, and an LTE link test with CAKE control on the agent page. The agent works without it.
 
 ---
 
